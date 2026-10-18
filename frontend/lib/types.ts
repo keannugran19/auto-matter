@@ -38,7 +38,7 @@ export interface Lesson {
     category: Category;
     series?: string;
     summary?: string;
-    status: "draft" | "published";
+    status: "draft" | "ready" | "published";
     originalDocxUrl?: string;
     originalFileName?: string;
     fileSizeBytes?: number;

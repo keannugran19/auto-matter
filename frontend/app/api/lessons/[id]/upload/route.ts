@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getLessonById, updateLesson } from "@/lib/lessonsStore";
+import { uploadDocxToStorage } from "@/lib/docxStorage";
 
 export const dynamic = "force-dynamic";
 
@@ -21,10 +22,22 @@ export async function POST(
     }
 
     const filename = file.name || `lesson-${lesson.number}.docx`;
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const storageUrl = await uploadDocxToStorage(
+      `original/${id}/${filename}`,
+      buffer
+    );
+    if (!storageUrl) {
+      return NextResponse.json(
+        { error: "Failed to persist document in storage" },
+        { status: 500 }
+      );
+    }
+
     const updated = await updateLesson(id, {
       originalFileName: filename,
       fileSizeBytes: file.size,
-      originalDocxUrl: `/uploads/${filename}`,
+      originalDocxUrl: storageUrl,
       formatStatus: "needs_transfer",
     });
 

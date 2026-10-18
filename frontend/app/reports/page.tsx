@@ -3,12 +3,23 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ClipboardCheck, FileCog, ArrowRight, Check, TriangleAlert } from "lucide-react";
+import { ClipboardCheck, FileCog, ArrowRight, Check, TriangleAlert, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { toast } from "sonner";
 import { TransferRun } from "@/lib/types";
 
 export default function ReportsPage() {
@@ -16,6 +27,29 @@ export default function ReportsPage() {
   const [runs, setRuns] = React.useState<TransferRun[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [search, setSearch] = React.useState("");
+  const [deleteTarget, setDeleteTarget] = React.useState<TransferRun | null>(null);
+  const [isDeleting, setIsDeleting] = React.useState(false);
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    try {
+      const res = await fetch(`/api/transfer/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to delete transfer report");
+      }
+      setRuns((prev) => prev.filter((r) => r.id !== deleteTarget.id));
+      toast.success("Transfer report deleted");
+      setDeleteTarget(null);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to delete transfer report");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   React.useEffect(() => {
     fetch("/api/transfer")
@@ -83,6 +117,7 @@ export default function ReportsPage() {
                 <th className="px-4 py-2 font-medium">Roles</th>
                 <th className="px-4 py-2 font-medium">Date</th>
                 <th className="w-24 px-4 py-2 font-medium text-right">Action</th>
+                <th className="w-16 px-4 py-2 font-medium text-right">Delete</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -97,11 +132,12 @@ export default function ReportsPage() {
                     <td className="px-4 py-3"><Skeleton className="h-4 w-12" /></td>
                     <td className="px-4 py-3"><Skeleton className="h-4 w-20" /></td>
                     <td className="px-4 py-3"><Skeleton className="h-8 w-16 rounded-md ml-auto" /></td>
+                    <td className="px-4 py-3"><Skeleton className="h-8 w-8 rounded-md ml-auto" /></td>
                   </tr>
                 ))
               ) : filteredRuns.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="h-32 text-center text-muted-foreground text-sm">
+                  <td colSpan={9} className="h-32 text-center text-muted-foreground text-sm">
                     No transfer reports found.
                   </td>
                 </tr>
@@ -150,6 +186,18 @@ export default function ReportsPage() {
                         <ArrowRight className="size-3" />
                       </Button>
                     </td>
+                    <td className="px-4 py-2.5 text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setDeleteTarget(r)}
+                        className="size-8 text-muted-foreground hover:text-destructive cursor-pointer inline-flex items-center justify-center"
+                        title="Delete report"
+                        aria-label={`Delete report ${r.id}`}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -157,6 +205,32 @@ export default function ReportsPage() {
           </table>
         </div>
       </Card>
+
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Transfer Report</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete the transfer report for{" "}
+              <strong>{deleteTarget?.targetFile}</strong> ({deleteTarget?.id.slice(0, 14)})? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDelete}
+              disabled={isDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {isDeleting ? "Deleting…" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
+

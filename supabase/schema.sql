@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS lessons (
   category TEXT NOT NULL,
   series TEXT DEFAULT '',
   summary TEXT DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'ready', 'published')),
   original_docx_url TEXT,
   original_file_name TEXT,
   file_size_bytes INTEGER DEFAULT 0,

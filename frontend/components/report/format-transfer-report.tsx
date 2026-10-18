@@ -23,13 +23,32 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select";
 import { DocumentViewer } from "@/components/preview/document-viewer";
 import {
     TransferRun,
     Lesson,
+    Category,
     CATEGORY_LABELS,
     TransferRunRole,
 } from "@/lib/types";
+import { useCategories } from "@/lib/useCategories";
 
 interface FormatTransferReportProps {
     lessonId: string;
@@ -41,12 +60,21 @@ export function FormatTransferReport({
     runId,
 }: FormatTransferReportProps) {
     const router = useRouter();
+    const { categories } = useCategories();
 
     const [lesson, setLesson] = React.useState<Lesson | null>(null);
     const [run, setRun] = React.useState<TransferRun | null>(null);
     const [loading, setLoading] = React.useState(true);
     const [fetchError, setFetchError] = React.useState<string | null>(null);
     const [isSaving, setIsSaving] = React.useState(false);
+
+    // Save confirmation modal state
+    const [saveModalOpen, setSaveModalOpen] = React.useState(false);
+    const [selectedCategory, setSelectedCategory] =
+        React.useState<Category>("new_believers");
+    const [customTitle, setCustomTitle] = React.useState("");
+    const [customFileName, setCustomFileName] = React.useState("");
+    const [customSummary, setCustomSummary] = React.useState("");
 
     // Workbench preview mode controls
     const [previewMode, setPreviewMode] = React.useState<
@@ -117,36 +145,97 @@ export function FormatTransferReport({
         };
     }, [lessonId, runId]);
 
+    const openSaveModal = React.useCallback(() => {
+        const initialCategory =
+            lesson?.category ||
+            (typeof window !== "undefined"
+                ? sessionStorage.getItem("workstation_selected_category")
+                : null) ||
+            "new_believers";
+        const rawName =
+            lesson?.originalFileName || run?.targetFile || "document.docx";
+        const baseName = rawName.replace(/\.docx$/i, "");
+        const fallbackTitle =
+            baseName
+                .replace(/^restyled[-_\s]*/i, "")
+                .replace(/^(?:lesson\s*\d+|nb-\d+|mt-\d+|ld-\d+)[_\s-]*/i, "")
+                .replace(/[_-]+/g, " ")
+                .trim() || baseName;
+
+        setSelectedCategory(initialCategory);
+        setCustomTitle(lesson?.title || fallbackTitle);
+        setCustomFileName(baseName);
+        setCustomSummary(lesson?.summary || "");
+        setSaveModalOpen(true);
+    }, [lesson, run]);
+
     // Save action
-    const handleSaveToLesson = React.useCallback(async () => {
-        setIsSaving(true);
-        try {
-            const res = await fetch(
-                `/api/lessons/${lessonId}/apply-run/${runId}`,
-                {
-                    method: "POST",
-                },
-            );
+    const handleSaveToLesson = React.useCallback(
+        async (e?: React.FormEvent) => {
+            if (e) e.preventDefault();
+            const trimmedTitle = customTitle.trim();
+            if (!trimmedTitle) {
+                toast.error("Please enter a lesson title");
+                return;
+            }
+            const trimmedName = customFileName.trim().replace(/\.docx$/i, "");
+            if (!trimmedName) {
+                toast.error("Please enter a file name");
+                return;
+            }
+            const finalFileName = `${trimmedName}.docx`;
+            const catObj = categories.find((c) => c.slug === selectedCategory);
+            const categorySlug = catObj?.slug || selectedCategory;
+            const categoryName =
+                catObj?.name ||
+                CATEGORY_LABELS[categorySlug] ||
+                categorySlug;
 
-            if (!res.ok) throw new Error("Failed to save formatted lesson");
+            setIsSaving(true);
+            try {
+                const res = await fetch(
+                    `/api/lessons/${lessonId || "general"}/apply-run/${runId}`,
+                    {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            category: categorySlug,
+                            series: categoryName,
+                            title: trimmedTitle,
+                            fileName: finalFileName,
+                            summary: customSummary.trim(),
+                        }),
+                    },
+                );
 
-            const categoryName = lesson
-                ? CATEGORY_LABELS[lesson.category] || lesson.category
-                : "library";
+                if (!res.ok) throw new Error("Failed to save formatted lesson");
 
-            toast.success(
-                lesson?.number
-                    ? `Lesson ${lesson.number} saved to ${categoryName}`
-                    : `Document saved to ${categoryName}`,
-            );
+                setSaveModalOpen(false);
+                toast.success(
+                    lesson?.number
+                        ? `Lesson ${lesson.number} · ${trimmedTitle} saved to ${categoryName}`
+                        : `${trimmedTitle} saved to ${categoryName}`,
+                );
 
-            router.push("/lessons");
-        } catch (err: any) {
-            toast.error(err.message || "Failed to save lesson");
-        } finally {
-            setIsSaving(false);
-        }
-    }, [lessonId, runId, lesson, router]);
+                router.push(`/lessons?category=${categorySlug}`);
+            } catch (err: any) {
+                toast.error(err.message || "Failed to save lesson");
+            } finally {
+                setIsSaving(false);
+            }
+        },
+        [
+            customTitle,
+            customFileName,
+            customSummary,
+            categories,
+            selectedCategory,
+            lessonId,
+            runId,
+            lesson,
+            router,
+        ],
+    );
 
     // Keyboard shortcut for Cmd+S / Ctrl+S
     React.useEffect(() => {
@@ -160,23 +249,30 @@ export function FormatTransferReport({
                     return;
                 }
                 e.preventDefault();
-                if (!isSaving) {
-                    handleSaveToLesson();
+                if (!isSaving && !saveModalOpen) {
+                    openSaveModal();
                 }
             }
         };
 
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [handleSaveToLesson, isSaving]);
+    }, [openSaveModal, isSaving, saveModalOpen]);
 
     const handleDownloadDocx = () => {
-        const url = run?.downloadUrl || `/api/jobs/${runId}/download`;
+        const rawUrl =
+            run?.downloadUrl ||
+            lesson?.formattedDocxUrl ||
+            `/api/jobs/${runId}/download`;
         const fileName =
             lesson?.originalFileName || run?.targetFile || "document.docx";
         const cleanName = fileName.startsWith("restyled-")
             ? fileName
             : `restyled-${fileName}`;
+        const url =
+            /^https?:\/\//i.test(rawUrl) && !rawUrl.includes("?")
+                ? `${rawUrl}?download=${encodeURIComponent(cleanName)}`
+                : rawUrl;
         const a = document.createElement("a");
         a.href = url;
         a.download = cleanName;
@@ -441,7 +537,7 @@ export function FormatTransferReport({
 
                         <Button
                             size="sm"
-                            onClick={handleSaveToLesson}
+                            onClick={openSaveModal}
                             disabled={isSaving}
                             className="gap-1.5 h-9 font-medium"
                         >
@@ -912,6 +1008,163 @@ export function FormatTransferReport({
                     </Tabs>
                 </div>
             </div>
+
+            {/* Save to Lesson Confirmation Modal */}
+            <Dialog open={saveModalOpen} onOpenChange={setSaveModalOpen}>
+                <DialogContent className="sm:max-w-[460px]">
+                    <form onSubmit={handleSaveToLesson}>
+                        <DialogHeader>
+                            <DialogTitle className="text-[17px] font-semibold tracking-tight">
+                                Are you sure you want to save to lesson?
+                            </DialogTitle>
+                            <DialogDescription className="text-xs text-muted-foreground mt-1">
+                                Confirm the target category, lesson title, file
+                                name, and summary before saving to the library.
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <div className="space-y-4 py-4">
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="save-target-category"
+                                    className="text-[13px] font-medium"
+                                >
+                                    Target category
+                                </Label>
+                                <Select
+                                    value={selectedCategory}
+                                    onValueChange={(val) =>
+                                        setSelectedCategory(val)
+                                    }
+                                >
+                                    <SelectTrigger
+                                        id="save-target-category"
+                                        className="h-9 w-full text-xs"
+                                    >
+                                        <SelectValue placeholder="Select category" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {categories.map((c) => (
+                                            <SelectItem
+                                                key={c.slug}
+                                                value={c.slug}
+                                            >
+                                                <div className="flex items-center gap-2">
+                                                    <span
+                                                        className="size-2 rounded-full shrink-0 shadow-2xs"
+                                                        style={{
+                                                            backgroundColor:
+                                                                c.color,
+                                                        }}
+                                                    />
+                                                    <span>{c.name}</span>
+                                                </div>
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="save-lesson-title"
+                                    className="text-[13px] font-medium"
+                                >
+                                    Lesson title
+                                </Label>
+                                <Input
+                                    id="save-lesson-title"
+                                    value={customTitle}
+                                    onChange={(e) =>
+                                        setCustomTitle(e.target.value)
+                                    }
+                                    placeholder="e.g. Sin, Salvation, Servant Leadership"
+                                    className="h-9 text-xs"
+                                    autoFocus
+                                />
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="save-file-name"
+                                    className="text-[13px] font-medium"
+                                >
+                                    File name
+                                </Label>
+                                <div className="relative flex items-center">
+                                    <Input
+                                        id="save-file-name"
+                                        value={customFileName}
+                                        onChange={(e) =>
+                                            setCustomFileName(e.target.value)
+                                        }
+                                        placeholder="Enter file name"
+                                        className="h-9 pr-14 font-mono text-xs"
+                                    />
+                                    <span className="pointer-events-none absolute right-3 text-xs font-mono text-muted-foreground select-none">
+                                        .docx
+                                    </span>
+                                </div>
+                                <p className="text-[11.5px] text-muted-foreground">
+                                    Saved as{" "}
+                                    <code className="font-mono">
+                                        original_file_name
+                                    </code>{" "}
+                                    with <code className="font-mono">.docx</code>{" "}
+                                    appended automatically.
+                                </p>
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="save-lesson-summary"
+                                    className="text-[13px] font-medium"
+                                >
+                                    Summary{" "}
+                                    <span className="text-muted-foreground font-normal">
+                                        (optional)
+                                    </span>
+                                </Label>
+                                <Textarea
+                                    id="save-lesson-summary"
+                                    rows={3}
+                                    value={customSummary}
+                                    onChange={(e) =>
+                                        setCustomSummary(e.target.value)
+                                    }
+                                    placeholder="Brief overview of the lesson…"
+                                    className="text-xs resize-none"
+                                />
+                            </div>
+                        </div>
+
+                        <DialogFooter className="gap-2 sm:gap-0">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setSaveModalOpen(false)}
+                                disabled={isSaving}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={
+                                    isSaving ||
+                                    !customTitle.trim() ||
+                                    !customFileName.trim()
+                                }
+                                className="gap-1.5"
+                            >
+                                <Save className="size-4" />
+                                <span>
+                                    {isSaving ? "Saving…" : "Save to lesson"}
+                                </span>
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

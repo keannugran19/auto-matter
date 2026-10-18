@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getRunById, updateRun } from "@/lib/lessonsStore";
+import { getRunById, updateRun, deleteRun, updateLesson, getLessonById } from "@/lib/lessonsStore";
+import { uploadDocxToStorage } from "@/lib/docxStorage";
 import { TransferRun, TransferRunRole } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -134,10 +135,47 @@ export async function GET(
         const geometryMatched =
           !sectionChanges.pageSize && !sectionChanges.margins;
 
+        const targetFile = dbRun?.targetFile || "document.docx";
+        const restyledFileName = targetFile.startsWith("restyled-")
+          ? targetFile
+          : `restyled-${targetFile}`;
+
+        let formattedDocxUrl =
+          backendJob.downloadUrl || `/api/jobs/${runId}/download`;
+
+        // Sync back to DB and persist restyled .docx to Supabase Storage if not yet completed
+        if (dbRun) {
+          if (dbRun.status !== "complete") {
+            try {
+              const dlRes = await fetch(
+                `${BACKEND_URL}/api/jobs/${runId}/download`,
+                { cache: "no-store" }
+              );
+              if (dlRes.ok) {
+                const buf = Buffer.from(await dlRes.arrayBuffer());
+                const storageUrl = await uploadDocxToStorage(
+                  `restyled/${runId}/${restyledFileName}`,
+                  buf
+                );
+                if (storageUrl) {
+                  formattedDocxUrl = storageUrl;
+                }
+              }
+            } catch {
+              // Fall back to /api/jobs/:runId/download proxy
+            }
+          } else if (dbRun.lessonId) {
+            const lesson = await getLessonById(dbRun.lessonId).catch(() => null);
+            if (lesson?.formattedDocxUrl) {
+              formattedDocxUrl = lesson.formattedDocxUrl;
+            }
+          }
+        }
+
         const normalizedRun: TransferRun = {
           id: runId,
           lessonId: dbRun?.lessonId,
-          targetFile: dbRun?.targetFile || "document.docx",
+          targetFile,
           referenceTemplateId: dbRun?.referenceTemplateId || "reference.docx",
           referenceFileName: dbRun?.referenceFileName || "reference.docx",
           classifier: report.classifier === "llm" ? "gemini" : "heuristic",
@@ -153,12 +191,19 @@ export async function GET(
           roleMap,
           durationMs: dbRun?.durationMs || 1200,
           createdAt: dbRun?.createdAt || new Date().toISOString(),
-          downloadUrl: backendJob.downloadUrl || `/api/jobs/${runId}/download`,
+          downloadUrl: formattedDocxUrl,
           sectionChanges,
         };
 
-        // Sync back to DB if run existed
         if (dbRun) {
+          if (dbRun.lessonId && dbRun.status !== "complete") {
+            await updateLesson(dbRun.lessonId, {
+              status: "draft",
+              formatStatus: "formatted",
+              formattedDocxUrl,
+              latestRunId: runId,
+            }).catch(() => null);
+          }
           await updateRun(runId, {
             status: "complete",
             stats: normalizedRun.stats,
@@ -185,3 +230,35 @@ export async function GET(
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
+
+export async function DELETE(
+  _request: NextRequest,
+  props: { params: Promise<{ runId: string }> }
+) {
+  try {
+    const { runId } = await props.params;
+    let backendDeleted = false;
+
+    try {
+      const res = await fetch(`${BACKEND_URL}/api/jobs/${runId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) backendDeleted = true;
+    } catch {
+      // Backend not running or unreachable
+    }
+
+    const dbDeleted = await deleteRun(runId).catch(() => false);
+    if (!dbDeleted && !backendDeleted) {
+      return NextResponse.json(
+        { error: "Transfer run not found" },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json({ status: "deleted", id: runId });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+

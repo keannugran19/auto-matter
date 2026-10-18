@@ -1,13 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-
-  // API routes handle their own auth
-  if (pathname.startsWith("/api/")) {
-    return NextResponse.next();
-  }
 
   let response = NextResponse.next({ request });
 
@@ -49,7 +44,12 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
-  // Redirect unauthenticated requests to login
+  // Reject unauthenticated API requests with 401
+  if (!user && pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Redirect unauthenticated page requests to login
   if (!user) {
     const loginUrl = new URL("/login", request.url);
     if (pathname !== "/" && pathname !== "/lessons") {

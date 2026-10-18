@@ -6,7 +6,6 @@ import {
     UploadCloud,
     CheckCircle2,
     ShieldCheck,
-    Download,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,6 +17,10 @@ import {
     CardContent,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import {
+    saveDefaultReference,
+    getDefaultReference,
+} from "@/app/utils/referenceStorage";
 
 export default function ReferenceTemplatesPage() {
     const [defaultTemplate, setDefaultTemplate] = React.useState<string | null>(null);
@@ -27,6 +30,12 @@ export default function ReferenceTemplatesPage() {
     React.useEffect(() => {
         const saved = localStorage.getItem("onelife_default_reference_name");
         if (saved) setDefaultTemplate(saved);
+        getDefaultReference().then((restored) => {
+            if (restored) {
+                setDefaultTemplate(restored.name);
+                setTemplateSize(`${(restored.size / 1024).toFixed(1)} KB`);
+            }
+        });
     }, []);
 
     const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -35,6 +44,7 @@ export default function ReferenceTemplatesPage() {
             setDefaultTemplate(f.name);
             setTemplateSize(`${(f.size / 1024).toFixed(1)} KB`);
             localStorage.setItem("onelife_default_reference_name", f.name);
+            saveDefaultReference(f);
             toast.success(`Set ${f.name} as active default template`);
         }
     };
@@ -87,19 +97,6 @@ export default function ReferenceTemplatesPage() {
                                 </p>
                             </div>
                             <div className="flex items-center gap-2">
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() =>
-                                        toast.success(
-                                            `Downloading ${defaultTemplate}`,
-                                        )
-                                    }
-                                    className="h-8 text-xs gap-1.5"
-                                >
-                                    <Download className="size-3.5" />
-                                    <span>Download</span>
-                                </Button>
                                 <input
                                     type="file"
                                     ref={fileInputRef}

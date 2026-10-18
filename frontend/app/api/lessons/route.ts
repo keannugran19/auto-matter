@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAllLessons, createLesson, syncLessonsFromStorage } from "@/lib/lessonsStore";
+import { getAllLessons, createLesson, updateLesson, syncLessonsFromStorage } from "@/lib/lessonsStore";
+import { uploadDocxToStorage } from "@/lib/docxStorage";
 
 export const dynamic = "force-dynamic";
 
@@ -65,10 +66,10 @@ export async function POST(request: NextRequest) {
       const status = (formData.get("status")?.toString() || "draft") as any;
 
       const file = formData.get("file") as File | null;
-      let originalFileName = file?.name || "lesson.docx";
-      let fileSizeBytes = file?.size || 18000;
+      const originalFileName = file?.name;
+      const fileSizeBytes = file?.size || 0;
 
-      const newLesson = await createLesson({
+      let newLesson = await createLesson({
         number,
         title,
         category,
@@ -77,9 +78,19 @@ export async function POST(request: NextRequest) {
         status,
         originalFileName,
         fileSizeBytes,
-        originalDocxUrl: `/uploads/${originalFileName}`,
         formatStatus: "needs_transfer",
       });
+
+      if (file && originalFileName) {
+        const buf = Buffer.from(await file.arrayBuffer());
+        const storageUrl = await uploadDocxToStorage(
+          `original/${newLesson.id}/${originalFileName}`,
+          buf
+        );
+        if (storageUrl) {
+          newLesson = (await updateLesson(newLesson.id, { originalDocxUrl: storageUrl })) || newLesson;
+        }
+      }
 
       return NextResponse.json(newLesson, { status: 201 });
     }

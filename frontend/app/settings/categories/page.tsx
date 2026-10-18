@@ -73,21 +73,21 @@ export default function CategoriesSettingsPage() {
   const [deleteTarget, setDeleteTarget] = React.useState<CategoryItem | null>(null);
   const [isDeleting, setIsDeleting] = React.useState(false);
 
+  const openCreateModal = React.useCallback(() => {
+    setEditingCategory(null);
+    setName("");
+    setSlug("");
+    setColor("#3b82f6");
+    setModalOpen(true);
+  }, []);
+
   // Auto-open modal if ?new=true query param is present
   React.useEffect(() => {
     if (shouldOpenNew) {
       openCreateModal();
       router.replace("/settings/categories");
     }
-  }, [shouldOpenNew, router]);
-
-  const openCreateModal = () => {
-    setEditingCategory(null);
-    setName("");
-    setSlug("");
-    setColor("#3b82f6");
-    setModalOpen(true);
-  };
+  }, [shouldOpenNew, router, openCreateModal]);
 
   const openEditModal = (cat: CategoryItem) => {
     setEditingCategory(cat);

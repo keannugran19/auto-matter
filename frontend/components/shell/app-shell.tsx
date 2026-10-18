@@ -78,7 +78,7 @@ export function AppShell({ children }: AppShellProps) {
         <React.Suspense fallback={<div className="w-64 border-r border-sidebar-border bg-sidebar" />}>
           <AppSidebar />
         </React.Suspense>
-        <SidebarInset className="flex flex-col min-w-0 overflow-x-hidden">
+        <SidebarInset className="flex flex-col min-w-0 overflow-x-clip">
           <React.Suspense fallback={<div className="h-14 border-b border-border bg-background" />}>
             <Topbar onOpenSearch={() => setCommandOpen(true)} />
           </React.Suspense>

@@ -40,11 +40,11 @@ import { Lesson, Category } from "@/lib/types";
 import { useCategories } from "@/lib/useCategories";
 
 const lessonFormSchema = z.object({
-  number: z.coerce.number().min(1, "Lesson number is required"),
+  number: z.coerce.number<number>().min(1, "Lesson number is required"),
   category: z.string().min(1, "Category is required"),
   title: z.string().min(1, "Title is required"),
   series: z.string().optional(),
-  status: z.enum(["draft", "published"]),
+  status: z.enum(["draft", "ready", "published"]),
   summary: z.string().optional(),
   runTransfer: z.boolean(),
 });
@@ -330,6 +330,7 @@ export function LessonSheet({
                         </FormControl>
                         <SelectContent>
                           <SelectItem value="draft">Draft</SelectItem>
+                          <SelectItem value="ready">Ready</SelectItem>
                           <SelectItem value="published">Published</SelectItem>
                         </SelectContent>
                       </Select>

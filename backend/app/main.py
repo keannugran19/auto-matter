@@ -143,6 +143,12 @@ async def convert(
     try:
         _validate_and_save_docx(target, target_path)
         _validate_and_save_docx(reference, ref_path)
+        default_ref = os.path.join(os.path.dirname(job_dir), "default_reference.docx")
+        try:
+            import shutil
+            shutil.copy2(ref_path, default_ref)
+        except Exception:
+            pass
     except HTTPException as e:
         # Clean up job and folder on validation failure
         delete_job(job.job_id)
@@ -153,6 +159,27 @@ async def convert(
 
     background_tasks.add_task(run_job, job.job_id, target_path, ref_path, effective_key)
     return {"jobId": job.job_id}
+
+
+def _resolve_job_file(job_id: str, filename: str) -> str:
+    """Resolve a file in job_dir, falling back to the most recent job on disk for local run-* IDs."""
+    job = get_job(job_id)
+    if filename == "output.docx" and job and job.download_path and os.path.isfile(job.download_path):
+        return job.download_path
+    direct = os.path.join(_job_dir(job_id), filename)
+    if os.path.isfile(direct):
+        return direct
+    jobs_root = os.path.dirname(_job_dir(job_id))
+    if os.path.isdir(jobs_root):
+        candidates = []
+        for entry in os.listdir(jobs_root):
+            cand = os.path.join(jobs_root, entry, filename)
+            if os.path.isfile(cand):
+                candidates.append((os.path.getmtime(cand), cand))
+        if candidates:
+            candidates.sort(reverse=True)
+            return candidates[0][1]
+    return direct
 
 
 @app.get("/api/jobs/{job_id}")
@@ -188,7 +215,7 @@ def download_output(job_id: str):
     Download the restyled DOCX file once the job has succeeded.
     """
     job = get_job(job_id)
-    download_path = (job.download_path if job and job.download_path else None) or os.path.join(_job_dir(job_id), "output.docx")
+    download_path = _resolve_job_file(job_id, "output.docx")
 
     if not os.path.isfile(download_path):
         status_code = status.HTTP_404_NOT_FOUND if job is None else status.HTTP_400_BAD_REQUEST
@@ -209,7 +236,7 @@ def get_original(job_id: str):
     """
     Download the original uploaded target DOCX for a job.
     """
-    target_path = os.path.join(_job_dir(job_id), "target.docx")
+    target_path = _resolve_job_file(job_id, "target.docx")
     if not os.path.isfile(target_path):
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -223,7 +250,43 @@ def get_original(job_id: str):
     )
 
 
+@app.post("/api/jobs/{job_id}/pdf")
+@app.get("/api/jobs/{job_id}/pdf")
+def export_pdf(job_id: str):
+    """
+    Convert the restyled DOCX for a job into PDF via LibreOffice and return the PDF file.
+    """
+    from .render import docx_to_pdf
 
+    job = get_job(job_id)
+    docx_path = _resolve_job_file(job_id, "output.docx")
+
+    if not os.path.isfile(docx_path):
+        status_code = (
+            status.HTTP_404_NOT_FOUND
+            if job is None
+            else status.HTTP_400_BAD_REQUEST
+        )
+        return JSONResponse(
+            status_code=status_code,
+            content={"error": f"Job '{job_id}' DOCX output not found"},
+        )
+
+    pdf_path = os.path.join(os.path.dirname(docx_path), "output.pdf")
+    if not os.path.isfile(pdf_path):
+        try:
+            docx_to_pdf(docx_path, pdf_path)
+        except Exception as e:
+            return JSONResponse(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content={"error": f"PDF conversion failed: {e}"},
+            )
+
+    return FileResponse(
+        pdf_path,
+        media_type="application/pdf",
+        filename="restyled.pdf",
+    )
 
 
 @app.delete("/api/jobs/{job_id}")

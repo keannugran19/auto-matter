@@ -242,7 +242,7 @@ async def run_job(
     api_key: Optional[str] = None,
 ) -> None:
     """Async wrapper: runs the job in a thread and returns immediately."""
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     await loop.run_in_executor(
         None,  # default ThreadPoolExecutor
         _run_job_sync,

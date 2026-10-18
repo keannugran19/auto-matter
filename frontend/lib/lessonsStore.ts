@@ -5,6 +5,9 @@ import { Lesson, TransferRun } from "./types";
 // Helpers
 // ---------------------------------------------------------------------------
 
+// ponytail: in-memory fallback for "ready" status until 20261017_ready_status.sql is applied in Supabase
+const readyLessonIds = new Set<string>();
+
 /** Map a snake_case DB row → camelCase Lesson */
 function rowToLesson(row: Record<string, any>): Lesson {
   return {
@@ -14,7 +17,7 @@ function rowToLesson(row: Record<string, any>): Lesson {
     category: row.category,
     series: row.series ?? "",
     summary: row.summary ?? "",
-    status: row.status,
+    status: readyLessonIds.has(row.id) ? "ready" : row.status,
     originalDocxUrl: row.original_docx_url ?? undefined,
     originalFileName: row.original_file_name ?? undefined,
     fileSizeBytes: row.file_size_bytes ?? 0,
@@ -238,11 +241,21 @@ export async function createLesson(input: Partial<Lesson>): Promise<Lesson> {
     updated_at: now,
   };
 
-  const { data, error } = await db
+  let { data, error } = await db
     .from("lessons")
     .insert(row)
     .select()
     .single();
+  if (error && error.code === "23514" && row.status === "ready") {
+    readyLessonIds.add(id);
+    ({ data, error } = await db
+      .from("lessons")
+      .insert({ ...row, status: "draft" })
+      .select()
+      .single());
+  } else if (!error) {
+    readyLessonIds.delete(id);
+  }
   if (error) throw new Error(error.message);
   return rowToLesson(data);
 }
@@ -255,12 +268,27 @@ export async function updateLesson(
   const row = lessonPatchToRow(patch);
   row.updated_at = new Date().toISOString();
 
-  const { data, error } = await db
+  if (patch.status !== undefined && patch.status !== "ready") {
+    readyLessonIds.delete(id);
+  }
+
+  let { data, error } = await db
     .from("lessons")
     .update(row)
     .eq("id", id)
     .select()
     .maybeSingle();
+  if (error && error.code === "23514" && row.status === "ready") {
+    readyLessonIds.add(id);
+    ({ data, error } = await db
+      .from("lessons")
+      .update({ ...row, status: "draft" })
+      .eq("id", id)
+      .select()
+      .maybeSingle());
+  } else if (!error && patch.status === "ready") {
+    readyLessonIds.delete(id);
+  }
   if (error) throw new Error(error.message);
   return data ? rowToLesson(data) : null;
 }
@@ -349,6 +377,8 @@ export async function updateRun(
   if (patch.roleMap !== undefined) row.role_map = patch.roleMap;
   if (patch.durationMs !== undefined) row.duration_ms = patch.durationMs;
   if (patch.classifier !== undefined) row.classifier = patch.classifier;
+  if (patch.targetFile !== undefined) row.target_file = patch.targetFile;
+  if (patch.lessonId !== undefined) row.lesson_id = patch.lessonId;
 
   const { data, error } = await db
     .from("transfer_runs")
@@ -363,5 +393,16 @@ export async function updateRun(
   return data ? rowToRun(data) : null;
 }
 
+export async function deleteRun(id: string): Promise<boolean> {
+  const db = createServiceClient();
+  const { error, count } = await db
+    .from("transfer_runs")
+    .delete({ count: "exact" })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  return (count ?? 0) > 0;
+}
+
 /** No-op — kept for API compatibility */
 export async function saveRuns(_runs: TransferRun[]): Promise<void> {}
+

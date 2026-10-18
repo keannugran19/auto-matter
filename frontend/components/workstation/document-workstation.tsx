@@ -35,6 +35,11 @@ import {
 } from "@/components/ui/select";
 import { Lesson, Category, CATEGORY_LABELS } from "@/lib/types";
 import { useCategories } from "@/lib/useCategories";
+import {
+    saveDefaultReference,
+    getDefaultReference,
+    clearDefaultReference,
+} from "@/app/utils/referenceStorage";
 
 interface DocumentWorkstationProps {
     lessonId?: string;
@@ -110,6 +115,13 @@ export function DocumentWorkstation({ lessonId }: DocumentWorkstationProps) {
         if (savedRefName) {
             setReferenceFileName(savedRefName);
         }
+        getDefaultReference().then((restored) => {
+            if (restored) {
+                setReferenceFile(restored);
+                setReferenceFileName(restored.name);
+                setReferenceFileSize(`${(restored.size / 1024).toFixed(1)} KB`);
+            }
+        });
     }, []);
 
     const handleTargetChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -129,6 +141,7 @@ export function DocumentWorkstation({ lessonId }: DocumentWorkstationProps) {
             setReferenceFileSize(`${(f.size / 1024).toFixed(1)} KB`);
             if (rememberDefault) {
                 localStorage.setItem("onelife_default_reference_name", f.name);
+                saveDefaultReference(f);
             }
         }
     };
@@ -162,6 +175,7 @@ export function DocumentWorkstation({ lessonId }: DocumentWorkstationProps) {
             setReferenceFileSize(`${(f.size / 1024).toFixed(1)} KB`);
             if (rememberDefault) {
                 localStorage.setItem("onelife_default_reference_name", f.name);
+                saveDefaultReference(f);
             }
         }
     };
@@ -173,8 +187,12 @@ export function DocumentWorkstation({ lessonId }: DocumentWorkstationProps) {
                 "onelife_default_reference_name",
                 referenceFileName,
             );
+            if (referenceFile) {
+                saveDefaultReference(referenceFile);
+            }
         } else {
             localStorage.removeItem("onelife_default_reference_name");
+            clearDefaultReference();
         }
     };
 
@@ -209,6 +227,7 @@ export function DocumentWorkstation({ lessonId }: DocumentWorkstationProps) {
             if (lessonId) formData.append("lessonId", lessonId);
             formData.append("category", category);
             formData.append("classifier", classifier);
+            sessionStorage.setItem("workstation_selected_category", category);
 
             // Check for saved API key
             const savedKey = localStorage.getItem("gemini_api_key");

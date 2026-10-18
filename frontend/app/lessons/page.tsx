@@ -25,7 +25,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
     DropdownMenu,
@@ -46,6 +45,7 @@ import {
 import { DeleteLessonDialog } from "@/components/lessons/delete-lesson-dialog";
 import { Lesson, Category, CATEGORY_LABELS } from "@/lib/types";
 import { useCategories } from "@/lib/useCategories";
+import { cn } from "@/lib/utils";
 
 export default function LessonsPage() {
     const router = useRouter();
@@ -57,9 +57,6 @@ export default function LessonsPage() {
     const [loading, setLoading] = React.useState(true);
     const [searchQuery, setSearchQuery] = React.useState("");
     const [statusFilter, setStatusFilter] = React.useState<string>("all");
-    const [selectedIds, setSelectedIds] = React.useState<Set<string>>(
-        new Set(),
-    );
     const [page, setPage] = React.useState(1);
     const pageSize = 10;
 
@@ -68,8 +65,8 @@ export default function LessonsPage() {
         number: true,
         title: true,
         category: true,
-        series: true,
         format: true,
+        status: true,
         updated: true,
     });
 
@@ -152,6 +149,17 @@ export default function LessonsPage() {
         return { total, categoryCounts, nb, mt, ld, needsTransfer };
     }, [lessons]);
 
+    // Responsive columns for dynamic stat cards
+    const statGridCols = React.useMemo(() => {
+        const total = categories.length + 1;
+        if (total <= 2) return "grid-cols-2";
+        if (total === 3) return "grid-cols-2 sm:grid-cols-3";
+        if (total === 4) return "grid-cols-2 lg:grid-cols-4";
+        if (total === 5) return "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5";
+        if (total === 6) return "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6";
+        return "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6";
+    }, [categories.length]);
+
     // Filtered lessons
     const filteredLessons = React.useMemo(() => {
         return lessons.filter((lesson) => {
@@ -177,6 +185,9 @@ export default function LessonsPage() {
                 return false;
             }
             if (statusFilter === "draft" && lesson.status !== "draft") {
+                return false;
+            }
+            if (statusFilter === "ready" && lesson.status !== "ready") {
                 return false;
             }
             if (statusFilter === "published" && lesson.status !== "published") {
@@ -208,31 +219,6 @@ export default function LessonsPage() {
         const start = (page - 1) * pageSize;
         return filteredLessons.slice(start, start + pageSize);
     }, [filteredLessons, page, pageSize]);
-
-    // Selection
-    const isAllSelected =
-        paginatedLessons.length > 0 &&
-        paginatedLessons.every((l) => selectedIds.has(l.id));
-
-    const toggleSelectAll = () => {
-        const next = new Set(selectedIds);
-        if (isAllSelected) {
-            paginatedLessons.forEach((l) => next.delete(l.id));
-        } else {
-            paginatedLessons.forEach((l) => next.add(l.id));
-        }
-        setSelectedIds(next);
-    };
-
-    const toggleSelectRow = (id: string) => {
-        const next = new Set(selectedIds);
-        if (next.has(id)) {
-            next.delete(id);
-        } else {
-            next.add(id);
-        }
-        setSelectedIds(next);
-    };
 
     const handleCategoryTab = (cat: string) => {
         setPage(1);
@@ -270,6 +256,39 @@ export default function LessonsPage() {
         window.dispatchEvent(
             new CustomEvent("open-edit-lesson", { detail: lesson }),
         );
+    };
+
+    const [publishingId, setPublishingId] = React.useState<string | null>(null);
+
+    const handlePublishLesson = async (lesson: Lesson) => {
+        if (publishingId) return;
+        setPublishingId(lesson.id);
+        const toastId = toast.loading(
+            `Converting Lesson #${lesson.number} to PDF and publishing…`,
+        );
+        try {
+            const res = await fetch(`/api/lessons/${lesson.id}/publish`, {
+                method: "POST",
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.error || "Failed to publish lesson");
+            }
+            if (data.lesson) {
+                setLessons((prev) =>
+                    prev.map((l) => (l.id === lesson.id ? data.lesson : l)),
+                );
+            }
+            toast.success(`Lesson #${lesson.number} published as PDF`, {
+                id: toastId,
+            });
+        } catch (err: any) {
+            toast.error(err.message || "Failed to publish lesson", {
+                id: toastId,
+            });
+        } finally {
+            setPublishingId(null);
+        }
     };
 
     const formatRelativeTime = (isoString: string) => {
@@ -328,27 +347,6 @@ export default function LessonsPage() {
                         <span>Sync Storage</span>
                     </Button>
                     <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                            const blob = new Blob(
-                                [JSON.stringify(filteredLessons, null, 2)],
-                                { type: "application/json" },
-                            );
-                            const url = URL.createObjectURL(blob);
-                            const a = document.createElement("a");
-                            a.href = url;
-                            a.download = `lessons-${activeCategory}.json`;
-                            a.click();
-                            URL.revokeObjectURL(url);
-                            toast.success("Lessons exported");
-                        }}
-                        className="h-9 gap-1.5 cursor-pointer"
-                    >
-                        <Download className="size-4" />
-                        <span>Export</span>
-                    </Button>
-                    <Button
                         onClick={openAddLesson}
                         size="sm"
                         className="h-9 gap-1.5 cursor-pointer"
@@ -360,8 +358,23 @@ export default function LessonsPage() {
             </div>
 
             {/* Stat Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-                <Card className="p-4 shadow-sm">
+            <div className={cn("grid gap-3.5", statGridCols)}>
+                <Card
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={activeCategory === "all"}
+                    onClick={() => handleCategoryTab("all")}
+                    onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleCategoryTab("all");
+                        }
+                    }}
+                    className={cn(
+                        "p-4 shadow-sm cursor-pointer transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        activeCategory === "all" && "border-primary/50 ring-1 ring-primary/40 bg-accent/20"
+                    )}
+                >
                     <div className="flex items-center justify-between text-[13px] text-muted-foreground">
                         <span>Total lessons</span>
                         <Library className="size-4 text-muted-foreground" />
@@ -374,15 +387,32 @@ export default function LessonsPage() {
                     </div>
                 </Card>
 
-                {categories.slice(0, 3).map((c) => {
+                {categories.map((c) => {
                     const count = stats.categoryCounts[c.slug] ?? c.count ?? 0;
+                    const isSelected = activeCategory === c.slug;
                     return (
-                        <Card key={c.slug} className="p-4 shadow-sm">
+                        <Card
+                            key={c.slug}
+                            role="button"
+                            tabIndex={0}
+                            aria-pressed={isSelected}
+                            onClick={() => handleCategoryTab(isSelected ? "all" : c.slug)}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    handleCategoryTab(isSelected ? "all" : c.slug);
+                                }
+                            }}
+                            className={cn(
+                                "p-4 shadow-sm cursor-pointer transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                isSelected && "border-primary/50 ring-1 ring-primary/40 bg-accent/20"
+                            )}
+                        >
                             <div className="flex items-center justify-between text-[13px] text-muted-foreground">
-                                <span className="truncate">{c.name}</span>
+                                <span className="truncate" title={c.name}>{c.name}</span>
                                 <span
                                     className="size-2 rounded-full shrink-0 shadow-2xs"
-                                    style={{ backgroundColor: c.color }}
+                                    style={{ backgroundColor: c.color || "hsl(var(--primary))" }}
                                 />
                             </div>
                             <div className="text-[26px] font-semibold tracking-tight tabular-nums mt-1 text-foreground">
@@ -464,7 +494,9 @@ export default function LessonsPage() {
                                             ? "Needs transfer"
                                             : statusFilter === "draft"
                                               ? "Draft"
-                                              : "Published"}
+                                              : statusFilter === "ready"
+                                                ? "Ready"
+                                                : "Published"}
                                 </span>
                             </Button>
                         </DropdownMenuTrigger>
@@ -498,6 +530,12 @@ export default function LessonsPage() {
                                 className="text-xs cursor-pointer"
                             >
                                 Draft
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                onClick={() => setStatusFilter("ready")}
+                                className="text-xs cursor-pointer"
+                            >
+                                Ready
                             </DropdownMenuItem>
                             <DropdownMenuItem
                                 onClick={() => setStatusFilter("published")}
@@ -563,18 +601,6 @@ export default function LessonsPage() {
                                     Category
                                 </DropdownMenuCheckboxItem>
                                 <DropdownMenuCheckboxItem
-                                    checked={columnVisibility.series}
-                                    onCheckedChange={(c) =>
-                                        setColumnVisibility((prev) => ({
-                                            ...prev,
-                                            series: Boolean(c),
-                                        }))
-                                    }
-                                    className="text-xs"
-                                >
-                                    Series
-                                </DropdownMenuCheckboxItem>
-                                <DropdownMenuCheckboxItem
                                     checked={columnVisibility.format}
                                     onCheckedChange={(c) =>
                                         setColumnVisibility((prev) => ({
@@ -585,6 +611,18 @@ export default function LessonsPage() {
                                     className="text-xs"
                                 >
                                     Format
+                                </DropdownMenuCheckboxItem>
+                                <DropdownMenuCheckboxItem
+                                    checked={columnVisibility.status}
+                                    onCheckedChange={(c) =>
+                                        setColumnVisibility((prev) => ({
+                                            ...prev,
+                                            status: Boolean(c),
+                                        }))
+                                    }
+                                    className="text-xs"
+                                >
+                                    Status
                                 </DropdownMenuCheckboxItem>
                                 <DropdownMenuCheckboxItem
                                     checked={columnVisibility.updated}
@@ -608,13 +646,6 @@ export default function LessonsPage() {
                     <table className="w-full text-left text-[13.5px] border-collapse">
                         <thead>
                             <tr className="border-b border-border text-[12.5px] text-muted-foreground h-11 bg-muted/20">
-                                <th className="w-10 px-3.5 py-2">
-                                    <Checkbox
-                                        checked={isAllSelected}
-                                        onCheckedChange={toggleSelectAll}
-                                        aria-label="Select all"
-                                    />
-                                </th>
                                 {columnVisibility.number && (
                                     <th className="w-16 px-3.5 py-2 font-medium">
                                         #
@@ -630,14 +661,14 @@ export default function LessonsPage() {
                                         Category
                                     </th>
                                 )}
-                                {columnVisibility.series && (
-                                    <th className="px-3.5 py-2 font-medium">
-                                        Series
-                                    </th>
-                                )}
                                 {columnVisibility.format && (
                                     <th className="px-3.5 py-2 font-medium">
                                         Format
+                                    </th>
+                                )}
+                                {columnVisibility.status && (
+                                    <th className="px-3.5 py-2 font-medium">
+                                        Status
                                     </th>
                                 )}
                                 {columnVisibility.updated && (
@@ -652,9 +683,6 @@ export default function LessonsPage() {
                             {loading ? (
                                 Array.from({ length: 6 }).map((_, i) => (
                                     <tr key={i} className="h-12">
-                                        <td className="px-3.5 py-3">
-                                            <Skeleton className="h-4 w-4" />
-                                        </td>
                                         {columnVisibility.number && (
                                             <td className="px-3.5 py-3">
                                                 <Skeleton className="h-4 w-6" />
@@ -670,12 +698,12 @@ export default function LessonsPage() {
                                                 <Skeleton className="h-5 w-20 rounded-full" />
                                             </td>
                                         )}
-                                        {columnVisibility.series && (
+                                        {columnVisibility.format && (
                                             <td className="px-3.5 py-3">
-                                                <Skeleton className="h-4 w-28" />
+                                                <Skeleton className="h-4 w-16 rounded" />
                                             </td>
                                         )}
-                                        {columnVisibility.format && (
+                                        {columnVisibility.status && (
                                             <td className="px-3.5 py-3">
                                                 <Skeleton className="h-4 w-16 rounded" />
                                             </td>
@@ -693,7 +721,7 @@ export default function LessonsPage() {
                             ) : paginatedLessons.length === 0 ? (
                                 <tr>
                                     <td
-                                        colSpan={8}
+                                        colSpan={7}
                                         className="h-48 text-center text-muted-foreground text-sm"
                                     >
                                         <p className="font-medium text-foreground">
@@ -717,28 +745,11 @@ export default function LessonsPage() {
                                 </tr>
                             ) : (
                                 paginatedLessons.map((lesson) => {
-                                    const isSelected = selectedIds.has(
-                                        lesson.id,
-                                    );
                                     return (
                                         <tr
                                             key={lesson.id}
-                                            className={`transition-colors hover:bg-muted/40 ${
-                                                isSelected ? "bg-muted/30" : ""
-                                            }`}
+                                            className="transition-colors hover:bg-muted/40"
                                         >
-                                            <td className="px-3.5 py-2.5">
-                                                <Checkbox
-                                                    checked={isSelected}
-                                                    onCheckedChange={() =>
-                                                        toggleSelectRow(
-                                                            lesson.id,
-                                                        )
-                                                    }
-                                                    aria-label={`Select lesson ${lesson.number}`}
-                                                />
-                                            </td>
-
                                             {columnVisibility.number && (
                                                 <td className="px-3.5 py-2.5 text-muted-foreground tabular-nums font-mono text-[13px]">
                                                     {lesson.number}
@@ -795,12 +806,6 @@ export default function LessonsPage() {
                                                 </td>
                                             )}
 
-                                            {columnVisibility.series && (
-                                                <td className="px-3.5 py-2.5 text-muted-foreground text-[13px] truncate max-w-xs">
-                                                    {lesson.series || "—"}
-                                                </td>
-                                            )}
-
                                             {columnVisibility.format && (
                                                 <td className="px-3.5 py-2.5">
                                                     {lesson.formatStatus ===
@@ -817,6 +822,35 @@ export default function LessonsPage() {
                                                             className="gap-1 font-medium"
                                                         >
                                                             Needs transfer
+                                                        </Badge>
+                                                    )}
+                                                </td>
+                                            )}
+
+                                            {columnVisibility.status && (
+                                                <td className="px-3.5 py-2.5">
+                                                    {lesson.status ===
+                                                    "published" ? (
+                                                        <Badge
+                                                            variant="ok"
+                                                            className="gap-1 font-medium"
+                                                        >
+                                                            Published
+                                                        </Badge>
+                                                    ) : lesson.status ===
+                                                      "ready" ? (
+                                                        <Badge
+                                                            variant="warn"
+                                                            className="gap-1 font-medium"
+                                                        >
+                                                            Ready
+                                                        </Badge>
+                                                    ) : (
+                                                        <Badge
+                                                            variant="secondary"
+                                                            className="gap-1 font-medium"
+                                                        >
+                                                            Draft
                                                         </Badge>
                                                     )}
                                                 </td>
@@ -851,6 +885,35 @@ export default function LessonsPage() {
                                                         align="end"
                                                         className="w-52"
                                                     >
+                                                        {lesson.status !==
+                                                            "published" && (
+                                                            <>
+                                                                <DropdownMenuItem
+                                                                    disabled={
+                                                                        lesson.formatStatus !==
+                                                                            "formatted" ||
+                                                                        publishingId ===
+                                                                            lesson.id
+                                                                    }
+                                                                    onClick={() =>
+                                                                        handlePublishLesson(
+                                                                            lesson,
+                                                                        )
+                                                                    }
+                                                                    className="cursor-pointer gap-2 font-medium text-[hsl(142_60%_30%)] dark:text-[hsl(142_70%_60%)] focus:text-[hsl(142_60%_30%)] dark:focus:text-[hsl(142_70%_60%)]"
+                                                                >
+                                                                    <Check className="size-3.5" />
+                                                                    <span>
+                                                                        {publishingId ===
+                                                                        lesson.id
+                                                                            ? "Publishing…"
+                                                                            : "Publish Lesson"}
+                                                                    </span>
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuSeparator />
+                                                            </>
+                                                        )}
+
                                                         <DropdownMenuItem
                                                             onClick={() =>
                                                                 openEditLesson(
@@ -915,22 +978,42 @@ export default function LessonsPage() {
                                                             </DropdownMenuItem>
                                                         )}
 
-                                                        <DropdownMenuItem
-                                                            onClick={() => {
-                                                                toast.success(
-                                                                    `Downloading ${
+                                                        {(lesson.formattedDocxUrl ||
+                                                            lesson.originalDocxUrl) && (
+                                                            <DropdownMenuItem
+                                                                onClick={() => {
+                                                                    const rawUrl =
+                                                                        lesson.formattedDocxUrl ||
+                                                                        lesson.originalDocxUrl;
+                                                                    if (!rawUrl) return;
+                                                                    const fileName = (
                                                                         lesson.originalFileName ||
                                                                         `lesson-${lesson.number}.docx`
-                                                                    }`,
-                                                                );
-                                                            }}
-                                                            className="cursor-pointer gap-2"
-                                                        >
-                                                            <Download className="size-3.5 text-muted-foreground" />
-                                                            <span>
-                                                                Download .docx
-                                                            </span>
-                                                        </DropdownMenuItem>
+                                                                    ).replace(/\.pdf$/i, ".docx");
+                                                                    const docxUrl =
+                                                                        /^https?:\/\//i.test(rawUrl) &&
+                                                                        !rawUrl.includes("?")
+                                                                            ? `${rawUrl}?download=${encodeURIComponent(fileName)}`
+                                                                            : rawUrl;
+                                                                    const a =
+                                                                        document.createElement("a");
+                                                                    a.href = docxUrl;
+                                                                    a.download = fileName;
+                                                                    document.body.appendChild(a);
+                                                                    a.click();
+                                                                    document.body.removeChild(a);
+                                                                    toast.success(
+                                                                        `Downloading ${fileName}`,
+                                                                    );
+                                                                }}
+                                                                className="cursor-pointer gap-2"
+                                                            >
+                                                                <Download className="size-3.5 text-muted-foreground" />
+                                                                <span>
+                                                                    Download .docx
+                                                                </span>
+                                                            </DropdownMenuItem>
+                                                        )}
 
                                                         <DropdownMenuSeparator />
 
@@ -966,8 +1049,8 @@ export default function LessonsPage() {
                 <div className="flex items-center justify-between px-4 py-3 border-t border-border text-[13px] text-muted-foreground bg-card">
                     <div className="flex items-center gap-6">
                         <span>
-                            {selectedIds.size} of {filteredLessons.length}{" "}
-                            row(s) selected.
+                            {filteredLessons.length}{" "}
+                            {filteredLessons.length === 1 ? "lesson" : "lessons"}
                         </span>
                         <span className="hidden sm:inline">
                             Rows per page{" "}

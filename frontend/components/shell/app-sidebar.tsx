@@ -49,9 +49,13 @@ export function AppSidebar() {
     const currentCategory = searchParams.get("category");
     const { user, signOut } = useAuth();
 
-    const userEmail = user?.email || "admin@onelife.org";
-    const rawName = (user?.user_metadata?.full_name as string) || userEmail.split("@")[0] || "Admin";
-    const displayName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
+    const userEmail = user?.email ?? "";
+    const rawName =
+        (user?.user_metadata?.full_name as string) ||
+        (userEmail ? userEmail.split("@")[0] : "");
+    const displayName = rawName
+        ? rawName.charAt(0).toUpperCase() + rawName.slice(1)
+        : "Account";
     const initials = user?.user_metadata?.full_name
         ? (user.user_metadata.full_name as string)
               .split(" ")
@@ -60,7 +64,9 @@ export function AppSidebar() {
               .join("")
               .slice(0, 2)
               .toUpperCase()
-        : userEmail.slice(0, 2).toUpperCase();
+        : userEmail
+          ? userEmail.slice(0, 2).toUpperCase()
+          : "—";
 
     const { categories } = useCategories();
     const [totalLessons, setTotalLessons] = React.useState(0);
@@ -122,7 +128,6 @@ export function AppSidebar() {
                                         Admin · Lessons
                                     </span>
                                 </div>
-                                <ChevronsUpDown className="ml-auto size-4 text-muted-foreground" />
                             </Link>
                         </SidebarMenuButton>
                     </SidebarMenuItem>
