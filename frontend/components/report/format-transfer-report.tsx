@@ -49,6 +49,7 @@ import {
     TransferRunRole,
 } from "@/lib/types";
 import { useCategories } from "@/lib/useCategories";
+import { deriveTitleFromFileName } from "@/lib/utils";
 
 interface FormatTransferReportProps {
     lessonId: string;
@@ -155,12 +156,7 @@ export function FormatTransferReport({
         const rawName =
             lesson?.originalFileName || run?.targetFile || "document.docx";
         const baseName = rawName.replace(/\.docx$/i, "");
-        const fallbackTitle =
-            baseName
-                .replace(/^restyled[-_\s]*/i, "")
-                .replace(/^(?:lesson\s*\d+|nb-\d+|mt-\d+|ld-\d+)[_\s-]*/i, "")
-                .replace(/[_-]+/g, " ")
-                .trim() || baseName;
+        const fallbackTitle = deriveTitleFromFileName(rawName);
 
         setSelectedCategory(initialCategory);
         setCustomTitle(lesson?.title || fallbackTitle);

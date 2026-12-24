@@ -7,26 +7,15 @@ import {
   updateRun,
 } from "@/lib/lessonsStore";
 import { getAllCategories } from "@/lib/categoriesStore";
-import { uploadDocxToStorage } from "@/lib/docxStorage";
+import { persistRunDocx } from "@/lib/docxStorage";
 import { CATEGORY_LABELS } from "@/lib/types";
+import { deriveTitleFromFileName } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 const BACKEND_URL = (
   process.env.BACKEND_URL || "http://localhost:8000"
 ).replace(/\/+$/, "");
-
-function deriveTitleFromFileName(fileName: string, fallbackNumber?: number): string {
-  const cleaned = fileName
-    .replace(/\.docx$/i, "")
-    .replace(/^restyled[-_\s]*/i, "")
-    .replace(/^(?:lesson\s*\d+|nb-\d+|mt-\d+|ld-\d+)[_\s-]*/i, "")
-    .replace(/[_-]+/g, " ")
-    .trim();
-  if (cleaned) return cleaned;
-  const base = fileName.replace(/\.docx$/i, "").replace(/[_-]+/g, " ").trim();
-  return base || (fallbackNumber ? `Lesson ${fallbackNumber}` : "Untitled Lesson");
-}
 
 export async function POST(
   request: NextRequest,
@@ -76,30 +65,12 @@ export async function POST(
         : `/api/jobs/${runId}/download`;
 
     if (!/^https?:\/\//i.test(formattedDocxUrl)) {
-      try {
-        const dlRes = await fetch(`${BACKEND_URL}/api/jobs/${runId}/download`, {
-          cache: "no-store",
-        });
-        if (dlRes.ok) {
-          const buf = Buffer.from(await dlRes.arrayBuffer());
-          const fileForStorage =
-            normalizedFileName ||
-            existingLesson?.originalFileName ||
-            "document.docx";
-          const restyledName = fileForStorage.startsWith("restyled-")
-            ? fileForStorage
-            : `restyled-${fileForStorage}`;
-          const storageUrl = await uploadDocxToStorage(
-            `restyled/${runId}/${restyledName}`,
-            buf
-          );
-          if (storageUrl) {
-            formattedDocxUrl = storageUrl;
-          }
-        }
-      } catch {
-        // Fall back to /api/jobs/:runId/download proxy
-      }
+      const storageUrl = await persistRunDocx(
+        runId,
+        normalizedFileName || existingLesson?.originalFileName || "document.docx",
+        BACKEND_URL
+      );
+      if (storageUrl) formattedDocxUrl = storageUrl;
     }
 
     let updatedLesson;

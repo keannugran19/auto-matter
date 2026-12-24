@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRunById, updateRun, deleteRun, updateLesson, getLessonById } from "@/lib/lessonsStore";
-import { uploadDocxToStorage } from "@/lib/docxStorage";
+import { persistRunDocx } from "@/lib/docxStorage";
 import { TransferRun, TransferRunRole } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -136,9 +136,6 @@ export async function GET(
           !sectionChanges.pageSize && !sectionChanges.margins;
 
         const targetFile = dbRun?.targetFile || "document.docx";
-        const restyledFileName = targetFile.startsWith("restyled-")
-          ? targetFile
-          : `restyled-${targetFile}`;
 
         let formattedDocxUrl =
           backendJob.downloadUrl || `/api/jobs/${runId}/download`;
@@ -146,24 +143,8 @@ export async function GET(
         // Sync back to DB and persist restyled .docx to Supabase Storage if not yet completed
         if (dbRun) {
           if (dbRun.status !== "complete") {
-            try {
-              const dlRes = await fetch(
-                `${BACKEND_URL}/api/jobs/${runId}/download`,
-                { cache: "no-store" }
-              );
-              if (dlRes.ok) {
-                const buf = Buffer.from(await dlRes.arrayBuffer());
-                const storageUrl = await uploadDocxToStorage(
-                  `restyled/${runId}/${restyledFileName}`,
-                  buf
-                );
-                if (storageUrl) {
-                  formattedDocxUrl = storageUrl;
-                }
-              }
-            } catch {
-              // Fall back to /api/jobs/:runId/download proxy
-            }
+            const storageUrl = await persistRunDocx(runId, targetFile, BACKEND_URL);
+            if (storageUrl) formattedDocxUrl = storageUrl;
           } else if (dbRun.lessonId) {
             const lesson = await getLessonById(dbRun.lessonId).catch(() => null);
             if (lesson?.formattedDocxUrl) {

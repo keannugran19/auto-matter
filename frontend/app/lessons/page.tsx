@@ -47,6 +47,12 @@ import { Lesson, Category, CATEGORY_LABELS } from "@/lib/types";
 import { useCategories } from "@/lib/useCategories";
 import { cn } from "@/lib/utils";
 
+const STATUS_BADGE: Record<string, { variant: "ok" | "warn" | "secondary"; label: string }> = {
+    published: { variant: "ok", label: "Published" },
+    ready: { variant: "warn", label: "Ready" },
+    draft: { variant: "secondary", label: "Draft" },
+};
+
 export default function LessonsPage() {
     const router = useRouter();
     const searchParams = useSearchParams();
@@ -148,17 +154,6 @@ export default function LessonsPage() {
         ).length;
         return { total, categoryCounts, nb, mt, ld, needsTransfer };
     }, [lessons]);
-
-    // Responsive columns for dynamic stat cards
-    const statGridCols = React.useMemo(() => {
-        const total = categories.length + 1;
-        if (total <= 2) return "grid-cols-2";
-        if (total === 3) return "grid-cols-2 sm:grid-cols-3";
-        if (total === 4) return "grid-cols-2 lg:grid-cols-4";
-        if (total === 5) return "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5";
-        if (total === 6) return "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6";
-        return "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6";
-    }, [categories.length]);
 
     // Filtered lessons
     const filteredLessons = React.useMemo(() => {
@@ -358,20 +353,13 @@ export default function LessonsPage() {
             </div>
 
             {/* Stat Cards */}
-            <div className={cn("grid gap-3.5", statGridCols)}>
-                <Card
-                    role="button"
-                    tabIndex={0}
+            <div className="grid gap-3.5 grid-cols-[repeat(auto-fit,minmax(160px,1fr))]">
+                <button
+                    type="button"
                     aria-pressed={activeCategory === "all"}
                     onClick={() => handleCategoryTab("all")}
-                    onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            handleCategoryTab("all");
-                        }
-                    }}
                     className={cn(
-                        "p-4 shadow-sm cursor-pointer transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "rounded-lg border bg-card text-card-foreground p-4 text-left shadow-sm cursor-pointer transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         activeCategory === "all" && "border-primary/50 ring-1 ring-primary/40 bg-accent/20"
                     )}
                 >
@@ -385,26 +373,19 @@ export default function LessonsPage() {
                     <div className="text-xs text-muted-foreground mt-0.5">
                         {stats.total > 0 ? `${stats.total} total` : "No lessons yet"}
                     </div>
-                </Card>
+                </button>
 
                 {categories.map((c) => {
                     const count = stats.categoryCounts[c.slug] ?? c.count ?? 0;
                     const isSelected = activeCategory === c.slug;
                     return (
-                        <Card
+                        <button
                             key={c.slug}
-                            role="button"
-                            tabIndex={0}
+                            type="button"
                             aria-pressed={isSelected}
                             onClick={() => handleCategoryTab(isSelected ? "all" : c.slug)}
-                            onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    handleCategoryTab(isSelected ? "all" : c.slug);
-                                }
-                            }}
                             className={cn(
-                                "p-4 shadow-sm cursor-pointer transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                "rounded-lg border bg-card text-card-foreground p-4 text-left shadow-sm cursor-pointer transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                 isSelected && "border-primary/50 ring-1 ring-primary/40 bg-accent/20"
                             )}
                         >
@@ -421,7 +402,7 @@ export default function LessonsPage() {
                             <div className="text-xs text-muted-foreground mt-0.5">
                                 {count > 0 ? `${count} lesson${count === 1 ? "" : "s"}` : "No lessons"}
                             </div>
-                        </Card>
+                        </button>
                     );
                 })}
             </div>
@@ -745,6 +726,7 @@ export default function LessonsPage() {
                                 </tr>
                             ) : (
                                 paginatedLessons.map((lesson) => {
+                                    const statusBadge = STATUS_BADGE[lesson.status] ?? STATUS_BADGE.draft;
                                     return (
                                         <tr
                                             key={lesson.id}
@@ -829,30 +811,12 @@ export default function LessonsPage() {
 
                                             {columnVisibility.status && (
                                                 <td className="px-3.5 py-2.5">
-                                                    {lesson.status ===
-                                                    "published" ? (
-                                                        <Badge
-                                                            variant="ok"
-                                                            className="gap-1 font-medium"
-                                                        >
-                                                            Published
-                                                        </Badge>
-                                                    ) : lesson.status ===
-                                                      "ready" ? (
-                                                        <Badge
-                                                            variant="warn"
-                                                            className="gap-1 font-medium"
-                                                        >
-                                                            Ready
-                                                        </Badge>
-                                                    ) : (
-                                                        <Badge
-                                                            variant="secondary"
-                                                            className="gap-1 font-medium"
-                                                        >
-                                                            Draft
-                                                        </Badge>
-                                                    )}
+                                                    <Badge
+                                                        variant={statusBadge.variant}
+                                                        className="gap-1 font-medium"
+                                                    >
+                                                        {statusBadge.label}
+                                                    </Badge>
                                                 </td>
                                             )}
 

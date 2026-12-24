@@ -4,38 +4,56 @@ const DOCX_BUCKET = "docx";
 const DOCX_MIME =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-let bucketEnsured = false;
+const ensuredBuckets = new Set<string>();
 
-async function ensureDocxBucket() {
-  if (bucketEnsured) return;
+async function ensureBucket(bucket: string) {
+  if (ensuredBuckets.has(bucket)) return;
   const db = createServiceClient();
   const { data: buckets } = await db.storage.listBuckets();
-  if (!buckets?.some((b) => b.id === DOCX_BUCKET)) {
-    await db.storage.createBucket(DOCX_BUCKET, { public: true });
+  if (!buckets?.some((b) => b.id === bucket)) {
+    await db.storage.createBucket(bucket, { public: true });
   }
-  bucketEnsured = true;
+  ensuredBuckets.add(bucket);
 }
 
 export async function uploadDocxToStorage(
   storagePath: string,
-  buffer: Buffer
+  buffer: Buffer,
+  bucket = DOCX_BUCKET,
+  contentType = DOCX_MIME
 ): Promise<string | null> {
   try {
-    await ensureDocxBucket();
+    await ensureBucket(bucket);
     const db = createServiceClient();
     const cleanPath = storagePath.replace(/^\/+/, "");
-    const { error } = await db.storage.from(DOCX_BUCKET).upload(cleanPath, buffer, {
-      contentType: DOCX_MIME,
+    const { error } = await db.storage.from(bucket).upload(cleanPath, buffer, {
+      contentType,
       upsert: true,
     });
     if (error) {
       console.error("[docxStorage] Upload error:", error.message);
       return null;
     }
-    const { data } = db.storage.from(DOCX_BUCKET).getPublicUrl(cleanPath);
+    const { data } = db.storage.from(bucket).getPublicUrl(cleanPath);
     return data?.publicUrl || null;
   } catch (err) {
     console.error("[docxStorage] Unexpected error:", err);
+    return null;
+  }
+}
+
+export async function persistRunDocx(
+  runId: string,
+  fileName: string,
+  backendUrl: string
+): Promise<string | null> {
+  try {
+    const res = await fetch(`${backendUrl}/api/jobs/${runId}/download`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    const restyledName = fileName.startsWith("restyled-") ? fileName : `restyled-${fileName}`;
+    return await uploadDocxToStorage(`restyled/${runId}/${restyledName}`, buf);
+  } catch {
     return null;
   }
 }

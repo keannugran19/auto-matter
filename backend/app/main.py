@@ -143,12 +143,6 @@ async def convert(
     try:
         _validate_and_save_docx(target, target_path)
         _validate_and_save_docx(reference, ref_path)
-        default_ref = os.path.join(os.path.dirname(job_dir), "default_reference.docx")
-        try:
-            import shutil
-            shutil.copy2(ref_path, default_ref)
-        except Exception:
-            pass
     except HTTPException as e:
         # Clean up job and folder on validation failure
         delete_job(job.job_id)
@@ -162,24 +156,11 @@ async def convert(
 
 
 def _resolve_job_file(job_id: str, filename: str) -> str:
-    """Resolve a file in job_dir, falling back to the most recent job on disk for local run-* IDs."""
+    """Resolve a file in job_dir for a job ID."""
     job = get_job(job_id)
     if filename == "output.docx" and job and job.download_path and os.path.isfile(job.download_path):
         return job.download_path
-    direct = os.path.join(_job_dir(job_id), filename)
-    if os.path.isfile(direct):
-        return direct
-    jobs_root = os.path.dirname(_job_dir(job_id))
-    if os.path.isdir(jobs_root):
-        candidates = []
-        for entry in os.listdir(jobs_root):
-            cand = os.path.join(jobs_root, entry, filename)
-            if os.path.isfile(cand):
-                candidates.append((os.path.getmtime(cand), cand))
-        if candidates:
-            candidates.sort(reverse=True)
-            return candidates[0][1]
-    return direct
+    return os.path.join(_job_dir(job_id), filename)
 
 
 @app.get("/api/jobs/{job_id}")

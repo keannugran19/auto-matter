@@ -77,7 +77,7 @@ async function proxyJobRequest(
   }
 }
 
-export async function GET(
+async function handler(
   request: NextRequest,
   props: { params: Promise<{ path: string[] }> }
 ) {
@@ -85,19 +85,5 @@ export async function GET(
   return proxyJobRequest(request, path);
 }
 
-export async function POST(
-  request: NextRequest,
-  props: { params: Promise<{ path: string[] }> }
-) {
-  const { path } = await props.params;
-  return proxyJobRequest(request, path);
-}
-
-export async function DELETE(
-  request: NextRequest,
-  props: { params: Promise<{ path: string[] }> }
-) {
-  const { path } = await props.params;
-  return proxyJobRequest(request, path);
-}
+export { handler as GET, handler as POST, handler as DELETE };
 

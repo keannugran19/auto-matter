@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getLessonById, updateLesson } from "@/lib/lessonsStore";
 import { getAllCategories } from "@/lib/categoriesStore";
-import { createServiceClient } from "@/lib/supabase/server";
+import { uploadDocxToStorage } from "@/lib/docxStorage";
 import { CATEGORY_LABELS } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -60,24 +60,9 @@ export async function POST(
     const pdfFileName = `${rawBase || `lesson-${lesson.number}`}.pdf`;
     const storagePath = `Lessons/${categoryFolder}/${pdfFileName}`;
 
-    let pdfUrl = `/api/jobs/${runId}/pdf`;
-    try {
-      const db = createServiceClient();
-      const { error: uploadErr } = await db.storage
-        .from("pdfs")
-        .upload(storagePath, pdfBuffer, {
-          contentType: "application/pdf",
-          upsert: true,
-        });
-      if (!uploadErr) {
-        const { data: pub } = db.storage.from("pdfs").getPublicUrl(storagePath);
-        if (pub?.publicUrl) {
-          pdfUrl = pub.publicUrl;
-        }
-      }
-    } catch {
-      // Fallback to backend PDF route if Supabase storage fails
-    }
+    const pdfUrl =
+      (await uploadDocxToStorage(storagePath, pdfBuffer, "pdfs", "application/pdf")) ||
+      `/api/jobs/${runId}/pdf`;
 
     const updated = await updateLesson(id, {
       status: "published",

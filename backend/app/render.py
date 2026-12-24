@@ -11,11 +11,7 @@ from pathlib import Path
 
 
 def _find_soffice() -> str | None:
-    for candidate in ("soffice", "libreoffice", "/snap/bin/libreoffice"):
-        found = shutil.which(candidate)
-        if found:
-            return found
-    return None
+    return next(filter(None, map(shutil.which, ("soffice", "libreoffice", "/snap/bin/libreoffice"))), None)
 
 
 def is_available() -> bool:

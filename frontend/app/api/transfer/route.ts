@@ -1,42 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import fs from "node:fs";
-import path from "node:path";
 import { getAllRuns, createRun, getLessonById, updateLesson, createLesson } from "@/lib/lessonsStore";
 import { getAllCategories } from "@/lib/categoriesStore";
 import { uploadDocxToStorage } from "@/lib/docxStorage";
 import { Category, CATEGORY_LABELS, Lesson } from "@/lib/types";
+import { deriveTitleFromFileName } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 const BACKEND_URL = (
   process.env.BACKEND_URL || "http://localhost:8000"
 ).replace(/\/+$/, "");
-
-const JOBS_ROOT = "/tmp/auto_matter_jobs";
-
-function findCachedJobFile(fileName: "reference.docx" | "target.docx"): Buffer | null {
-  try {
-    const defaultPath = path.join(JOBS_ROOT, `default_${fileName}`);
-    if (fs.existsSync(defaultPath)) {
-      return fs.readFileSync(defaultPath);
-    }
-    if (!fs.existsSync(JOBS_ROOT)) return null;
-    const dirs = fs
-      .readdirSync(JOBS_ROOT, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .map((d) => {
-        const candidate = path.join(JOBS_ROOT, d.name, fileName);
-        return fs.existsSync(candidate)
-          ? { candidate, mtime: fs.statSync(candidate).mtimeMs }
-          : null;
-      })
-      .filter((x): x is { candidate: string; mtime: number } => x !== null)
-      .sort((a, b) => b.mtime - a.mtime);
-    return dirs.length > 0 ? fs.readFileSync(dirs[0].candidate) : null;
-  } catch {
-    return null;
-  }
-}
 
 export async function GET() {
   try {
@@ -110,15 +83,7 @@ export async function POST(request: NextRequest) {
         number = parseInt(numMatch[1], 10);
       }
 
-      let title = targetFileName
-        .replace(/\.docx$/i, "")
-        .replace(/^(?:lesson\s*\d+|nb-\d+|mt-\d+|ld-\d+)[_\s-]*/i, "")
-        .replace(/[_-]+/g, " ")
-        .trim();
-
-      if (!title) {
-        title = number ? `Lesson ${number}` : "Untitled Lesson";
-      }
+      const title = deriveTitleFromFileName(targetFileName, number);
 
       const catPrefix =
         categorySlug === "mentoring"
@@ -150,27 +115,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Handle reference file caching / fallback
-    const refEntry = formData.get("reference") as File | null;
-    if (refEntry) {
-      try {
-        fs.mkdirSync(JOBS_ROOT, { recursive: true });
-        const buf = Buffer.from(await refEntry.arrayBuffer());
-        fs.writeFileSync(path.join(JOBS_ROOT, "default_reference.docx"), buf);
-      } catch {
-        // ignore cache write failure
-      }
-    } else {
-      const cachedRef = findCachedJobFile("reference.docx");
-      if (cachedRef) {
-        formData.set(
-          "reference",
-          new Blob([new Uint8Array(cachedRef)]),
-          referenceFileName || "reference.docx"
-        );
-      }
-    }
-
     // Handle target file persistence to Supabase Storage or auto-fetch on re-run
     let uploadedOriginalUrl: string | null = null;
     let uploadedTargetSize: number | undefined;
@@ -198,11 +142,8 @@ export async function POST(request: NextRequest) {
             restoredTarget = Buffer.from(await storageRes.arrayBuffer());
           }
         } catch {
-          // fall back to local cache
+          // ignore storage fetch error
         }
-      }
-      if (!restoredTarget) {
-        restoredTarget = findCachedJobFile("target.docx");
       }
       if (restoredTarget) {
         formData.set(
