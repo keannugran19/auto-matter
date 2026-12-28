@@ -1,0 +1,33 @@
+{
+  "name": "auto-matter",
+  "version": "1.0.0",
+  "description": "**Auto-Matter** is a specialized web application that reformats Word documents (`.docx`) in-place by transferring the visual styles, typography, section geometry, and list formatting from a **reference** document to a **target** document, while guaranteeing **zero content or media loss**.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "test:api": "playwright test --project=api",
+    "test:ui": "playwright test --project=setup --project=chromium-unauth --project=chromium",
+    "test:unit": "pytest backend/tests"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/keannugran19/auto-matter.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/keannugran19/auto-matter/issues"
+  },
+  "homepage": "https://github.com/keannugran19/auto-matter#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/adm-zip": "^0.5.8",
+    "@types/node": "^26.6.12",
+    "adm-zip": "^0.7.0"
+  }
+}

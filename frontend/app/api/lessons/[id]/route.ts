@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getLessonById, updateLesson, deleteLesson } from "@/lib/lessonsStore";
+import { deleteDocxPrefix } from "@/lib/docxStorage";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +47,7 @@ export async function DELETE(
     if (!ok) {
       return NextResponse.json({ error: "Lesson not found" }, { status: 404 });
     }
+    await deleteDocxPrefix(`original/${id}`);
     return NextResponse.json({ status: "deleted", id });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
