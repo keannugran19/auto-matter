@@ -13,8 +13,8 @@ for (const envFile of ['.env', '.env.local']) {
 const venvPython = path.resolve(__dirname, '.venv/bin/python');
 const pythonBin = fs.existsSync(venvPython) ? venvPython : 'python3';
 const apiOnly = process.env.PW_API_ONLY === '1';
-const BACKEND_PORT = process.env.PW_BACKEND_PORT || '8001';
-const FRONTEND_PORT = process.env.PW_FRONTEND_PORT || '3001';
+const BACKEND_PORT = '8001';
+const FRONTEND_PORT = '3001';
 const backendUrl = `http://127.0.0.1:${BACKEND_PORT}`;
 const frontendUrl = `http://localhost:${FRONTEND_PORT}`;
 

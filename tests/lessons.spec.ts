@@ -1,9 +1,5 @@
+import crypto from 'node:crypto';
 import { test, expect } from '@playwright/test';
-
-function randomLetters(len = 6): string {
-  const chars = 'abcdefghijklmnopqrstuvwxyz';
-  return Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-}
 
 test.describe('Lessons Library E2E', () => {
   test.skip(
@@ -21,7 +17,7 @@ test.describe('Lessons Library E2E', () => {
   });
 
   test('lists, searches, filters by status/category, and deletes seeded lesson', async ({ page }) => {
-    const uniqueTitle = `[E2E] Playwright Lesson ${randomLetters()}`;
+    const uniqueTitle = `[E2E] Playwright Lesson ${crypto.randomUUID().slice(0, 8)}`;
     const seedRes = await page.request.post('/api/lessons', {
       data: {
         title: uniqueTitle,

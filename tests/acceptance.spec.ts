@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import AdmZip from 'adm-zip';
 import { test, expect } from '@playwright/test';
 import {
   ORIGINAL_DOCX,
@@ -11,7 +10,6 @@ import {
 
 test.describe.serial('climate fixture acceptance pipeline', () => {
   let jobId: string | undefined;
-  let outBuffer: Buffer;
   let outDocx: ReturnType<typeof inspectDocx>;
   let origDocx: ReturnType<typeof inspectDocx>;
   let report: any;
@@ -33,8 +31,7 @@ test.describe.serial('climate fixture acceptance pipeline', () => {
 
     const dlRes = await request.get(`/api/jobs/${jobId}/download`);
     expect(dlRes.status()).toBe(200);
-    outBuffer = await dlRes.body();
-    outDocx = inspectDocx(outBuffer);
+    outDocx = inspectDocx(await dlRes.body());
   });
 
   test.afterAll(async ({ request }) => {
@@ -44,8 +41,7 @@ test.describe.serial('climate fixture acceptance pipeline', () => {
   });
 
   test('output is a valid ZIP archive', () => {
-    const zip = new AdmZip(outBuffer);
-    expect(zip.getEntries().length).toBeGreaterThan(0);
+    expect(outDocx.parts().length).toBeGreaterThan(0);
   });
 
   test('output contains essential OOXML parts', () => {

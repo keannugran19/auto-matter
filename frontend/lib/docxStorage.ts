@@ -42,20 +42,17 @@ export async function uploadDocxToStorage(
   }
 }
 
-export async function deleteDocxPrefix(
-  prefix: string,
-  bucket = DOCX_BUCKET
-): Promise<void> {
+export async function deleteDocxPrefix(prefix: string): Promise<void> {
   try {
     const cleanPrefix = prefix.replace(/^\/+|\/+$/g, "");
     if (!cleanPrefix) return;
     const db = createServiceClient();
     const { data } = await db.storage
-      .from(bucket)
+      .from(DOCX_BUCKET)
       .list(cleanPrefix, { limit: 100 });
     if (data?.length) {
       await db.storage
-        .from(bucket)
+        .from(DOCX_BUCKET)
         .remove(data.map((f) => `${cleanPrefix}/${f.name}`));
     }
   } catch (err) {

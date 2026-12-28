@@ -17,12 +17,6 @@ export function filePayload(filePath: string, overrideName?: string) {
   };
 }
 
-export function makeNonDocxZip(): Buffer {
-  const zip = new AdmZip();
-  zip.addFile('test.txt', Buffer.from('hello', 'utf8'));
-  return zip.toBuffer();
-}
-
 function decodeXmlEntities(text: string): string {
   return text
     .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
@@ -32,16 +26,6 @@ function decodeXmlEntities(text: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, '&');
-}
-
-function parseAttributes(attrText: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const attrRe = /([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g;
-  let match: RegExpExecArray | null;
-  while ((match = attrRe.exec(attrText)) !== null) {
-    attrs[match[1]] = decodeXmlEntities(match[3]);
-  }
-  return attrs;
 }
 
 export async function pollJobDone(request: APIRequestContext, jobId: string) {
@@ -67,57 +51,38 @@ export function inspectDocx(buffer: Buffer) {
   const zip = new AdmZip(buffer);
   const entryNames = zip.getEntries().map((e) => e.entryName);
   const entrySet = new Set(entryNames);
-
   const readText = (partName: string): string => zip.readAsText(partName);
 
   return {
-    parts(): string[] {
-      return entryNames;
-    },
-    hasPart(partName: string): boolean {
-      return entrySet.has(partName);
-    },
-    readText,
-    extractTextNodes(): string[] {
-      const xml = readText('word/document.xml');
-      const nodes: string[] = [];
+    parts: () => entryNames,
+    hasPart: (partName: string) => entrySet.has(partName),
+    extractTextNodes: () =>
       // Boundary after w:t prevents matching <w:tbl>, <w:tab/>, <w:tr>, <w:tc>.
-      const re = /<w:t(?:\s[^>]*)?(?:\/>|>([\s\S]*?)<\/w:t>)/g;
-      let match: RegExpExecArray | null;
-      while ((match = re.exec(xml)) !== null) {
-        nodes.push(match[1] === undefined ? '' : decodeXmlEntities(match[1]));
-      }
-      return nodes;
-    },
-    extractHyperlinks(): Record<string, string> {
-      const relsXml = readText('word/_rels/document.xml.rels');
+      [...readText('word/document.xml').matchAll(/<w:t(?:\s[^>]*)?(?:\/>|>([\s\S]*?)<\/w:t>)/g)].map(
+        (m) => (m[1] === undefined ? '' : decodeXmlEntities(m[1])),
+      ),
+    extractHyperlinks: () => {
       const hyperlinks: Record<string, string> = {};
-      const re = /<Relationship\b([^>]*)\/?>/g;
-      let match: RegExpExecArray | null;
-      while ((match = re.exec(relsXml)) !== null) {
-        const attrs = parseAttributes(match[1]);
+      for (const m of readText('word/_rels/document.xml.rels').matchAll(/<Relationship\b([^>]*)\/?>/g)) {
+        const attrs = Object.fromEntries(
+          [...m[1].matchAll(/([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g)].map((a) => [a[1], decodeXmlEntities(a[3])]),
+        );
         if (attrs.Type?.toLowerCase().includes('hyperlink') && attrs.Id) {
           hyperlinks[attrs.Id] = attrs.Target ?? '';
         }
       }
       return hyperlinks;
     },
-    extractFinalSectPr(): string {
+    extractFinalSectPr: () => {
       const xml = readText('word/document.xml');
-      const bodyMatch = xml.match(/<w:body\b[^>]*>([\s\S]*)<\/w:body>/);
-      const bodyXml = bodyMatch ? bodyMatch[1] : xml;
-      const matches = bodyXml.match(/<w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr>/g);
-      return matches ? matches[matches.length - 1] : '';
+      const bodyXml = xml.match(/<w:body\b[^>]*>([\s\S]*)<\/w:body>/)?.[1] ?? xml;
+      return bodyXml.match(/<w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr>/g)?.at(-1) ?? '';
     },
-    extractStyleIds(): Set<string> {
-      const xml = readText('word/styles.xml');
-      const ids = new Set<string>();
-      const re = /<w:style\b[^>]*\bw:styleId=(["'])([^"']+)\1/g;
-      let match: RegExpExecArray | null;
-      while ((match = re.exec(xml)) !== null) {
-        ids.add(decodeXmlEntities(match[2]));
-      }
-      return ids;
-    },
+    extractStyleIds: () =>
+      new Set(
+        [...readText('word/styles.xml').matchAll(/<w:style\b[^>]*\bw:styleId=(["'])([^"']+)\1/g)].map((m) =>
+          decodeXmlEntities(m[2]),
+        ),
+      ),
   };
 }

@@ -1,3 +1,4 @@
+import AdmZip from 'adm-zip';
 import { test, expect } from '@playwright/test';
 import {
   DOCX_MIME,
@@ -5,9 +6,14 @@ import {
   REFERENCE_DOCX,
   filePayload,
   inspectDocx,
-  makeNonDocxZip,
   pollJobDone,
 } from './helpers/docx';
+
+const nonDocxZip = (() => {
+  const zip = new AdmZip();
+  zip.addFile('test.txt', Buffer.from('hello', 'utf8'));
+  return zip.toBuffer();
+})();
 
 test('health check returns ok', async ({ request }) => {
   const res = await request.get('/api/health');
@@ -15,65 +21,45 @@ test('health check returns ok', async ({ request }) => {
   expect(await res.json()).toEqual({ status: 'ok' });
 });
 
-test('POST /api/convert rejects non-DOCX target', async ({ request }) => {
-  const res = await request.post('/api/convert', {
-    multipart: {
-      target: { name: 'file.txt', mimeType: 'text/plain', buffer: Buffer.from('plain text') },
-      reference: filePayload(REFERENCE_DOCX, 'ref.docx'),
-    },
+for (const [label, target, reference, expected] of [
+  [
+    'non-DOCX target',
+    { name: 'file.txt', mimeType: 'text/plain', buffer: Buffer.from('plain text') },
+    filePayload(REFERENCE_DOCX, 'ref.docx'),
+    '.docx',
+  ],
+  [
+    'non-DOCX reference',
+    filePayload(ORIGINAL_DOCX, 'target.docx'),
+    { name: 'ref.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4...') },
+    '.docx',
+  ],
+  [
+    'empty file',
+    { name: 'empty.docx', mimeType: DOCX_MIME, buffer: Buffer.alloc(0) },
+    filePayload(REFERENCE_DOCX, 'ref.docx'),
+    'empty',
+  ],
+  [
+    'corrupt DOCX',
+    { name: 'corrupt.docx', mimeType: DOCX_MIME, buffer: Buffer.from('not a zip file at all') },
+    filePayload(REFERENCE_DOCX, 'ref.docx'),
+    'not a valid docx',
+  ],
+  [
+    'ZIP missing word/document.xml',
+    { name: 'not_docx.docx', mimeType: DOCX_MIME, buffer: nonDocxZip },
+    filePayload(REFERENCE_DOCX, 'ref.docx'),
+    'not a valid docx',
+  ],
+] as const) {
+  test(`POST /api/convert rejects ${label}`, async ({ request }) => {
+    const res = await request.post('/api/convert', { multipart: { target, reference } });
+    expect(res.status()).toBe(400);
+    const data = await res.json();
+    expect((data.error || data.detail || '').toLowerCase()).toContain(expected);
   });
-  expect(res.status()).toBe(400);
-  const data = await res.json();
-  expect(data.error || data.detail || '').toContain('.docx');
-});
-
-test('POST /api/convert rejects non-DOCX reference', async ({ request }) => {
-  const res = await request.post('/api/convert', {
-    multipart: {
-      target: filePayload(ORIGINAL_DOCX, 'target.docx'),
-      reference: { name: 'ref.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4...') },
-    },
-  });
-  expect(res.status()).toBe(400);
-  const data = await res.json();
-  expect(data.error || data.detail || '').toContain('.docx');
-});
-
-test('POST /api/convert rejects empty file', async ({ request }) => {
-  const res = await request.post('/api/convert', {
-    multipart: {
-      target: { name: 'empty.docx', mimeType: DOCX_MIME, buffer: Buffer.alloc(0) },
-      reference: filePayload(REFERENCE_DOCX, 'ref.docx'),
-    },
-  });
-  expect(res.status()).toBe(400);
-  const data = await res.json();
-  expect((data.error || data.detail || '').toLowerCase()).toContain('empty');
-});
-
-test('POST /api/convert rejects corrupt DOCX', async ({ request }) => {
-  const res = await request.post('/api/convert', {
-    multipart: {
-      target: { name: 'corrupt.docx', mimeType: DOCX_MIME, buffer: Buffer.from('not a zip file at all') },
-      reference: filePayload(REFERENCE_DOCX, 'ref.docx'),
-    },
-  });
-  expect(res.status()).toBe(400);
-  const data = await res.json();
-  expect((data.error || data.detail || '').toLowerCase()).toContain('not a valid docx');
-});
-
-test('POST /api/convert rejects ZIP missing word/document.xml', async ({ request }) => {
-  const res = await request.post('/api/convert', {
-    multipart: {
-      target: { name: 'not_docx.docx', mimeType: DOCX_MIME, buffer: makeNonDocxZip() },
-      reference: filePayload(REFERENCE_DOCX, 'ref.docx'),
-    },
-  });
-  expect(res.status()).toBe(400);
-  const data = await res.json();
-  expect((data.error || data.detail || '').toLowerCase()).toContain('not a valid docx');
-});
+}
 
 test('POST /api/convert accepts valid fixtures', async ({ request }) => {
   let jobId: string | undefined;
@@ -151,29 +137,16 @@ test('full job processing, download, original, and delete lifecycle', async ({ r
   }
 });
 
-test('GET /api/jobs/missing-id/download returns 404', async ({ request }) => {
-  const res = await request.get('/api/jobs/missing-id/download');
-  expect(res.status()).toBe(404);
-});
-
-test('GET /api/jobs/missing-id/original returns 404', async ({ request }) => {
-  const res = await request.get('/api/jobs/missing-id/original');
-  expect(res.status()).toBe(404);
-});
-
-test('DELETE /api/jobs/missing-id returns 404', async ({ request }) => {
-  const res = await request.delete('/api/jobs/missing-id');
-  expect(res.status()).toBe(404);
-});
-
-test('removed preview endpoint returns 404', async ({ request }) => {
-  const res = await request.get('/api/jobs/123/preview/middle/page-1.jpg');
-  expect(res.status()).toBe(404);
-});
-
-test('PDF export endpoints return 404 when job is missing', async ({ request }) => {
-  const postRes = await request.post('/api/jobs/missing-id/pdf');
-  expect(postRes.status()).toBe(404);
-  const getRes = await request.get('/api/jobs/missing-id/pdf');
-  expect(getRes.status()).toBe(404);
-});
+for (const [method, endpoint] of [
+  ['get', '/api/jobs/missing-id/download'],
+  ['get', '/api/jobs/missing-id/original'],
+  ['delete', '/api/jobs/missing-id'],
+  ['get', '/api/jobs/123/preview/middle/page-1.jpg'],
+  ['post', '/api/jobs/missing-id/pdf'],
+  ['get', '/api/jobs/missing-id/pdf'],
+] as const) {
+  test(`${method.toUpperCase()} ${endpoint} returns 404`, async ({ request }) => {
+    const res = await request[method](endpoint);
+    expect(res.status()).toBe(404);
+  });
+}

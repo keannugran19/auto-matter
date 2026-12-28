@@ -1,11 +1,5 @@
-import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
-import { DOCX_MIME, ORIGINAL_DOCX, REFERENCE_DOCX, filePayload } from './helpers/docx';
-
-function randomLetters(len = 6): string {
-  const chars = 'abcdefghijklmnopqrstuvwxyz';
-  return Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-}
+import { ORIGINAL_DOCX, REFERENCE_DOCX, filePayload } from './helpers/docx';
 
 test.describe('Document Workstation E2E', () => {
   test.skip(
@@ -15,7 +9,8 @@ test.describe('Document Workstation E2E', () => {
 
   test('uploads fixtures, runs transfer, verifies report and download', async ({ page }) => {
     // Letters-only suffix avoids /api/transfer parsing digits into Postgres lesson.number.
-    const targetName = `e2e-climate-${randomLetters()}.docx`;
+    const suffix = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+    const targetName = `e2e-climate-${suffix}.docx`;
     let lessonId: string | undefined;
     let runId: string | undefined;
 
@@ -24,11 +19,7 @@ test.describe('Document Workstation E2E', () => {
       await expect(page.getByRole('heading', { name: 'Document Workstation' })).toBeVisible();
 
       const fileInputs = page.locator('input[type="file"]');
-      await fileInputs.nth(0).setInputFiles({
-        name: targetName,
-        mimeType: DOCX_MIME,
-        buffer: fs.readFileSync(ORIGINAL_DOCX),
-      });
+      await fileInputs.nth(0).setInputFiles(filePayload(ORIGINAL_DOCX, targetName));
       await fileInputs.nth(1).setInputFiles(filePayload(REFERENCE_DOCX));
 
       const rememberSwitch = page.locator('#remember-default');
@@ -39,8 +30,9 @@ test.describe('Document Workstation E2E', () => {
       await page.getByRole('button', { name: 'Default', exact: true }).click();
       await page.getByRole('button', { name: /Transfer formatting/i }).click();
 
-      await page.waitForURL(/\/lessons\/([^/]+)\/report\/([^/]+)/, { timeout: 30_000 });
-      const match = new URL(page.url()).pathname.match(/\/lessons\/([^/]+)\/report\/([^/]+)/);
+      const reportUrlRe = /\/lessons\/([^/]+)\/report\/([^/]+)/;
+      await page.waitForURL(reportUrlRe, { timeout: 30_000 });
+      const match = page.url().match(reportUrlRe);
       expect(match).not.toBeNull();
       lessonId = match![1];
       runId = match![2];
