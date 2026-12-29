@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRunById, updateRun, deleteRun, updateLesson, getLessonById } from "@/lib/lessonsStore";
-import { persistRunDocx } from "@/lib/docxStorage";
+import { persistRunDocx, deleteDocxPrefix } from "@/lib/docxStorage";
 import { TransferRun, TransferRunRole } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -237,6 +237,7 @@ export async function DELETE(
       );
     }
 
+    await deleteDocxPrefix(`restyled/${runId}`);
     return NextResponse.json({ status: "deleted", id: runId });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });

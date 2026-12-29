@@ -133,8 +133,6 @@ auto-matter/
 │   │   │   ├── climate_original.docx   # Messy source test document
 │   │   │   └── climate_reference.docx  # Hand-formatted target look
 │   │   ├── conftest.py            # Session-level fixtures
-│   │   ├── test_acceptance.py     # End-to-end ground truth acceptance tests (§12)
-│   │   ├── test_api.py            # FastAPI route and validation tests
 │   │   ├── test_inventory.py      # Digest and taxonomy tests
 │   │   ├── test_llm.py            # LLM prompt, caching, and fallback tests
 │   │   ├── test_numbering.py      # Numbering transfer & remap tests
@@ -370,21 +368,21 @@ docker-compose up --build
 
 ## Verification & Testing
 
-The backend includes a comprehensive pytest suite covering all OOXML edge cases, ECMA-376 schema constraints, and full pipeline integration.
+The repository uses **Playwright** for API, end-to-end acceptance, and Chromium UI tests, and **pytest** for Python internal OOXML and classifier unit tests.
 
-Run the test suite:
+Run the test suites:
 
 ```bash
-pytest backend/tests/ -v
+npm test                  # Playwright: API, acceptance, and UI E2E tests
+npm run test:api          # Playwright: API + acceptance project only
+npm run test:ui           # Playwright: auth setup, unauth guards, and Chromium UI E2E
+pytest -q backend/tests   # Python internal unit tests
 ```
 
 ### Test Suite Summary
 
-- **239 passing unit and integration tests**
-- **10 Acceptance Tests ([`test_acceptance.py`](file:///home/kbg/dev/auto-matter/backend/tests/test_acceptance.py))**:
-    - Verifies exact reformatting of `climate_original.docx` into `climate_reference.docx`.
-    - Asserts that all 6 original hyperlink relationships (`http://rent21.org/`, `http://nasa.gov/`, etc.) resolve identically in the output.
-    - Confirms zero lost text runs across all 41 paragraphs.
-    - Verifies page size (`12240 × 20160` twips) and margin settings (`720` twips on all four sides).
-    - Verifies removal of unused header/footer references in section properties.
-    - Confirms non-colliding `abstractNum` and `numId` copying in `numbering.xml`.
+- **221 pytest unit tests** (`backend/tests/`) covering OOXML package round-trips, formatting resolution, digest generation, spec derivation, sanitization, numbering transfer, LLM helpers, and render stub.
+- **32 Playwright tests** (`tests/`):
+    - **14 API tests** ([`tests/api.spec.ts`](tests/api.spec.ts)): health check, upload validation, job lifecycle, downloads, deletion, removed preview endpoint, and PDF 404 checks.
+    - **10 Acceptance tests** ([`tests/acceptance.spec.ts`](tests/acceptance.spec.ts)): exact text preservation across all paragraphs, hyperlink and media preservation, Legal page size (`12240 × 20160` twips), formatting-policy margins (`top/left 720`, `right 360`, `bottom 288`), header/footer removal, `FT_*` styles, and §10 change report conformance.
+    - **8 Frontend E2E tests** (`tests/auth.setup.ts`, `tests/auth.spec.ts`, `tests/workstation.spec.ts`, `tests/lessons.spec.ts`): auth redirect guards, 401 API protection, login UI validation, Document Workstation transfer/report/download, and Lessons library filtering/deletion (authenticated specs require `E2E_EMAIL` and `E2E_PASSWORD` in `.env`).

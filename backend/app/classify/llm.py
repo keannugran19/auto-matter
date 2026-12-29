@@ -65,11 +65,14 @@ def resolve_api_key(explicit_key: Optional[str] = None) -> str:
     if explicit_key and explicit_key.strip():
         return explicit_key.strip()
 
-    # Check environment variables
-    for var in ("GOOGLE_API_KEY", "GEMINI_API_KEY"):
+    # Check environment variables; explicit empty override disables .env fallback.
+    env_vars = ("GOOGLE_API_KEY", "GEMINI_API_KEY")
+    for var in env_vars:
         val = os.environ.get(var, "").strip()
         if val:
             return val
+    if any(var in os.environ for var in env_vars):
+        return ""
 
     # Check .env files in common locations
     candidates = [
