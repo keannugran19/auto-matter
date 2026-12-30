@@ -28,6 +28,7 @@
     "@playwright/test": "^1.66.1",
     "@types/adm-zip": "^0.5.8",
     "@types/node": "^26.6.12",
-    "adm-zip": "^0.7.0"
+    "adm-zip": "^0.7.0",
+    "supabase": "^3.8.0"
   }
 }
